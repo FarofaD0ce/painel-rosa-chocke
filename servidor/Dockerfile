@@ -1,6 +1,6 @@
 FROM node:22-alpine
 WORKDIR /app
-COPY package.json servidor.js LICENCA-FONTES.txt ./
+COPY package.json servidor.js nota.js LICENCA-FONTES.txt LICENCA-jsQR.txt ./
 COPY public ./public
 RUN mkdir -p /dados && chown 1000:1000 /dados
 ENV DADOS=/dados PORTA=3000 NODE_ENV=production

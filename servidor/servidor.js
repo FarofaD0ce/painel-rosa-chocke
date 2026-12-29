@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
+import {leNota} from './nota.js';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const DADOS = process.env.DADOS || path.join(AQUI, 'dados');
@@ -13,10 +14,15 @@ const SENHA = process.env.PAINEL_SENHA || ''; // opcional: use se o painel não 
 const ARQ = path.join(DADOS, 'dados.json');
 const COPIAS = path.join(DADOS, 'copias');
 const LIMITE = 256 * 1024;
+// Fotos ficam em arquivos separados, para o dados.json continuar leve. Nunca são apagadas nem
+// trocadas: assim "Desfazer" e as cópias diárias continuam achando a foto.
+const FOTOS = path.join(DADOS, 'fotos');
+const LIMITE_FOTO = 2 * 1024 * 1024;
 const CAMINHO = /^(?:(?:materiais|pecas|estoque|gastos|vendas)\/[A-Za-z0-9_-]{1,80}|config\/loja)$/;
 const TIPOS = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json'};
 
 fs.mkdirSync(COPIAS, {recursive: true});
+fs.mkdirSync(FOTOS, {recursive: true});
 const docs = new Map();
 if (fs.existsSync(ARQ)) {
   // Arquivo estragado derruba o servidor de propósito, para nunca gravar por cima dele.
@@ -54,10 +60,21 @@ function entrou(req) {
   const dado = Buffer.from((req.headers.authorization || '').replace(/^Basic /, ''), 'base64').toString();
   return crypto.timingSafeEqual(hash(dado.slice(dado.indexOf(':') + 1)), hash(SENHA));
 }
-async function corpo(req) {
+async function bytes(req, limite) {
   const p = []; let t = 0;
-  for await (const c of req) { t += c.length; if (t > LIMITE) throw Object.assign(new Error('grande'), {st: 413}); p.push(c); }
-  let o; try { o = JSON.parse(Buffer.concat(p).toString('utf8')); } catch { throw Object.assign(new Error('json'), {st: 400}); }
+  for await (const c of req) { t += c.length; if (t > limite) throw Object.assign(new Error('grande'), {st: 413}); p.push(c); }
+  return Buffer.concat(p);
+}
+function gravaFoto(arq, b) {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) throw Object.assign(new Error('não é jpeg'), {st: 400});
+  if (fs.existsSync(arq)) throw Object.assign(new Error('já existe'), {st: 409});
+  const tmp = arq + '.tmp', fd = fs.openSync(tmp, 'w');
+  try { fs.writeFileSync(fd, b); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(tmp, arq);
+}
+async function corpo(req) {
+  const b = await bytes(req, LIMITE);
+  let o; try { o = JSON.parse(b.toString('utf8')); } catch { throw Object.assign(new Error('json'), {st: 400}); }
   if (!o || typeof o !== 'object' || Array.isArray(o)) throw Object.assign(new Error('objeto'), {st: 400});
   return o;
 }
@@ -72,6 +89,13 @@ const servidor = http.createServer(async (req, res) => {
       if (u.searchParams.get('desde') === versao()) { res.writeHead(204); return res.end(); }
       return json(res, 200, {versao: versao(), docs: Object.fromEntries(docs)});
     }
+    if (rota === '/api/nota') { // busca os itens na página da Fazenda; não grava nada
+      if (req.method !== 'POST') return json(res, 405, {code: 'invalid_argument'});
+      if (req.headers['x-painel'] !== '1') return json(res, 400, {code: 'invalid_argument'});
+      const {url} = await corpo(req);
+      try { return json(res, 200, await leNota(url)); }
+      catch (e) { return json(res, 422, {code: e.nota || 'pagina'}); }
+    }
     if (rota.startsWith('/api/doc/')) {
       const c = rota.slice(9);
       if (!['PUT', 'DELETE'].includes(req.method)) return json(res, 405, {code: 'invalid_argument'});
@@ -79,6 +103,19 @@ const servidor = http.createServer(async (req, res) => {
       if (req.headers['x-painel'] !== '1' || !CAMINHO.test(c)) return json(res, 400, {code: 'invalid_argument'});
       muda(c, req.method === 'PUT' ? await corpo(req) : undefined);
       return json(res, 200, {versao: versao()});
+    }
+    if (rota.startsWith('/api/foto/')) {
+      const id = rota.slice(10), arq = path.join(FOTOS, id + '.jpg');
+      if (!/^[a-z0-9]{8,40}$/.test(id)) return json(res, 400, {code: 'invalid_argument'});
+      if (req.method === 'PUT') {
+        if (req.headers['x-painel'] !== '1') return json(res, 400, {code: 'invalid_argument'});
+        gravaFoto(arq, await bytes(req, LIMITE_FOTO));
+        return json(res, 200, {id});
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, {code: 'invalid_argument'});
+      if (!fs.existsSync(arq)) { res.writeHead(404); return res.end('Não encontrado'); }
+      res.writeHead(200, {'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable'});
+      return req.method === 'HEAD' ? res.end() : fs.createReadStream(arq).pipe(res);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, {code: 'invalid_argument'});
     const nome = rota === '/' ? 'index.html' : rota.slice(1), arq = path.join(AQUI, 'public', nome);
@@ -88,6 +125,7 @@ const servidor = http.createServer(async (req, res) => {
     req.method === 'HEAD' ? res.end() : fs.createReadStream(arq).pipe(res);
   } catch (e) {
     if (!e.st) console.error(e);
+    if (e.st === 413) res.setHeader('Connection', 'close'); // o resto do envio não foi lido
     if (!res.headersSent) json(res, e.st || 500, {code: e.st ? 'invalid_argument' : e.code === 'ENOSPC' ? 'quota_exceeded' : 'unavailable'});
   }
 });

@@ -36,7 +36,18 @@ const collection=nome=>({doc:id=>doc(nome+'/'+id),
   onSnapshot(f){const g=()=>{const l=[...docs].filter(([k])=>k.startsWith(nome+'/')).sort((a,b)=>a[0]<b[0]?-1:1).map(([k,d])=>foto(k.slice(nome.length+1),d));f({docs:l,size:l.length,empty:!l.length,metadata:meta()})};ouvintes.add(g);if(pronto)queueMicrotask(g);return()=>ouvintes.delete(g)}});
 const db={doc,collection};
 const downloads={async save({filename,data}){const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data])),a=document.createElement('a');a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);return{status:'saved'}}};
-window.claude={use:async nome=>({db,downloads})[nome]??null};
+const fotos={async envia(id,blob){
+  let r;try{r=await fetch('api/foto/'+id,{method:'PUT',redirect:'manual',headers:{'X-Painel':'1','Content-Type':'image/jpeg'},body:blob,signal:AbortSignal.timeout?.(60000)})}catch(e){throw erro('unavailable',e.message)}
+  if(r.type==='opaqueredirect'||r.status===401||r.status===403)throw erro('sessao');
+  if(!r.ok)throw erro((await r.json().catch(()=>null))?.code||'unavailable')}};
+/* pede ao servidor os itens de uma nota fiscal; o servidor pode demorar para falar com a Fazenda */
+const notas={async le(url){
+  let r;try{r=await fetch('api/nota',{method:'POST',redirect:'manual',headers:{'X-Painel':'1','Content-Type':'application/json'},body:JSON.stringify({url}),signal:AbortSignal.timeout?.(75000)})}catch(e){throw erro('pagina',e.message)}
+  if(r.type==='opaqueredirect'||r.status===401||r.status===403)throw erro('sessao');
+  const j=await r.json().catch(()=>null);
+  if(!r.ok||!j)throw erro(j?.code||'pagina');
+  return j}};
+window.claude={use:async nome=>({db,downloads,fotos,notas})[nome]??null};
 atualiza();
 setInterval(()=>{if(!document.hidden)atualiza()},PAUSA);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)atualiza()});

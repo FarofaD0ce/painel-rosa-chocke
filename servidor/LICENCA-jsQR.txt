@@ -1,0 +1,3 @@
+public/jsQR.js é o jsQR 1.4.0, de Cosmo Wolfe e colaboradores, sem alterações.
+Licença Apache 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Código: https://github.com/cozmo/jsQR
