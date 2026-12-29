@@ -11,15 +11,22 @@ const foto=(id,d)=>({id,exists:!!d,data:()=>d,metadata:meta()});
 const avisa=()=>{if(pronto)for(const f of [...ouvintes])f()};
 const retrato=l=>JSON.stringify(l.sort((a,b)=>a[0]<b[0]?-1:1));
 const erro=(code,message)=>Object.assign(new Error(message||code),{code});
+/* avisa a tela quando o servidor não responde ('offline') ou o login do Umbrel venceu ('sessao') */
+let estado='',falhas=0;
+const conexao=novo=>{if(novo!==estado){estado=novo;dispatchEvent(new CustomEvent('painel-conexao',{detail:novo}))}};
 async function pede(metodo,url,corpo){
-  let r;try{r=await fetch(url,{method:metodo,cache:'no-store',headers:{'X-Painel':'1',...(corpo?{'Content-Type':'application/json'}:{})},body:corpo&&JSON.stringify(corpo),signal:AbortSignal.timeout?.(15000)})}catch(e){throw erro('unavailable',e.message)}
+  let r;try{r=await fetch(url,{method:metodo,cache:'no-store',redirect:'manual',headers:{'X-Painel':'1',...(corpo?{'Content-Type':'application/json'}:{})},body:corpo&&JSON.stringify(corpo),signal:AbortSignal.timeout?.(15000)})}catch(e){throw erro('unavailable',e.message)}
+  /* o servidor do painel nunca redireciona: se redirecionou, é o Umbrel pedindo login de novo */
+  if(r.type==='opaqueredirect'||r.status===401||r.status===403)throw erro('sessao');
   if(r.status===204)return null;
   const j=(r.headers.get('content-type')||'').includes('json')?await r.json():null;
   if(!r.ok||!j)throw erro(j?.code||'unavailable');
   return j}
 /* busca tudo de novo quando algo mudou em outro aparelho */
 function atualiza(){return buscando??=(async()=>{const antes=mudou;try{const j=await pede('GET','api/dados?desde='+encodeURIComponent(versao));
-  if(j&&antes===mudou){const igual=pronto&&retrato(Object.entries(j.docs))===retrato([...docs]);versao=j.versao;if(!igual){docs.clear();for(const[k,d]of Object.entries(j.docs))docs.set(k,congela(d));pronto=true;avisa()}}}catch{}finally{buscando=null}})()}
+  falhas=0;conexao('');
+  if(j&&antes===mudou){const igual=pronto&&retrato(Object.entries(j.docs))===retrato([...docs]);versao=j.versao;if(!igual){docs.clear();for(const[k,d]of Object.entries(j.docs))docs.set(k,congela(d));pronto=true;avisa()}}}
+  catch(e){if(e.code==='sessao')conexao('sessao');else if(++falhas>1)conexao('offline')}finally{buscando=null}})()}
 const doc=caminho=>{const id=caminho.split('/').pop();return{id,path:caminho,
   async get(){await atualiza();return foto(id,docs.get(caminho))},
   async set(d){const o=congela(JSON.parse(JSON.stringify(d)));mudou++;try{await pede('PUT','api/doc/'+caminho,o)}finally{mudou++}docs.set(caminho,o);avisa()},
