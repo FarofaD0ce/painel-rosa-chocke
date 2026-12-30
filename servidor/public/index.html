@@ -165,6 +165,9 @@ form h2{padding-right:48px}
 .card,.card>*{min-width:0;overflow-wrap:anywhere}dialog h2{overflow-wrap:anywhere}
 .hg{display:flex;flex-wrap:wrap}.hg>div:first-child{flex:1 1 300px}.hg>div:last-child{flex:1.2 1 360px;min-width:0}
 @media(min-width:701px){.hg .big{white-space:nowrap}}
+/* o número do mês encolhe quando não cabe na coluna; --n é a quantidade de caracteres do valor */
+@supports (font-size:1cqi){.hg>div:first-child{container-type:inline-size}.hero .hg .big{font-size:min(clamp(44px,11vw,84px),calc(185cqi / var(--n,10)))}
+@media(max-width:700px){.hero .hg .big{font-size:min(clamp(38px,12vw,54px),calc(185cqi / var(--n,10)))}}}
 .end .err{flex-basis:100%;margin:0;padding:0}.end .err:empty{display:none}
 @media(max-width:700px){.hg>div:first-child,.hg>div:last-child{flex:1 1 100%;min-width:0}}
 @media(max-width:380px){.filt:not(.cores){gap:6px}.filt:not(.cores) button{min-width:44px;padding-inline:4px}}
@@ -231,7 +234,7 @@ const CFG0={ganho:0,horas:0,fixos:0,pecasMes:0,taxa:5,margem:30,perda:5};
 const S={materiais:[],pecas:[],estoque:[],gastos:[],vendas:[],cfg:CFG0,ok:new Set(),down:'',conn:''};
 const COLS=['materiais','pecas','estoque','gastos','vendas'];
 /* aparece no fim da Ajuda; um teste confere se é a mesma do package.json */
-const VERSAO='1.6.1';
+const VERSAO='1.6.2';
 let db=null,dls=null,fts=null,nts=null,enviando=0,tab='resumo',mes=hoje().slice(0,7),F=null;
 
 /* fotos: o registro guarda só o código da foto; no exemplo, o endereço temporário da própria imagem */
@@ -435,7 +438,7 @@ resumo(){
   const primeiros=falta?`<section class="pink"><div class="w" style="padding-block:24px"><h2>Primeiros passos <small class="hint" style="display:inline">${feitos} de ${passos.length} feitos</small></h2><p style="margin:8px 0">Faça nesta ordem. Quer testar antes? <button class="t link" data-a="demo">Treinar sem salvar</button></p><ol class="steps">${passos.map((p,i)=>`<li class="${prox===i?'next':''}"><div class="g"><b>${i+1}. ${p[0]}</b><small class="hint">${p[1]}</small></div>${p[2]?'<span class="d">✓ Feito</span>':`<button class="${prox===i?'p':''}" data-a="${p[3]}">${p[4]}</button>`}</li>`).join('')}</ol></div></section>`:'';
   const atalhos=[['comprei','Comprei material','Tecido, linha, argola','<path d="M5 8h14l1 13H4ZM8 8a4 4 0 0 1 8 0"/>'],['terminei','Fiz peças','Entram no estoque','<path d="M3 7l9-4 9 4v10l-9 4-9-4ZM3 7l9 4 9-4M12 11v10"/>'],['vendi','Venda ou encomenda','Pronta ou sob pedido','<path d="M3 3h8l10 10-8 8L3 11ZM8 8h.01"/>'],['novo:gasto','Anotar gasto','Luz, frete, ajudante','<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2ZM9 8h6M9 12h6"/>'],['novo:peca','Novo modelo','Calcular um preço','<path d="M6 3h12v18H6ZM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/>']];
   const barra=(nome,v,cls)=>`<div${cls}><span>${nome}</span><i style="width:${v/mx*100}%${v?'':';min-width:0'}"></i><b>${R(v)}</b></div>`;
-  return`<section class="hero"><div class="w"><div class="hg"><div>${mesNav()}<p>${ent-sai<0?'Neste mês saiu mais do que entrou':'Dinheiro que sobrou neste mês'}</p><div class="big">${R(ent-sai)}</div></div>
+  return`<section class="hero"><div class="w"><div class="hg"><div>${mesNav()}<p>${ent-sai<0?'Neste mês saiu mais do que entrou':'Dinheiro que sobrou neste mês'}</p><div class="big" style="--n:${R(ent-sai).length}">${R(ent-sai)}</div></div>
   <div>${ent||sai?`<div class="flow">${barra('Entrou',ent,'')}${barra('Saiu',sai,' class="s"')}</div>`:'<p>Nada foi recebido nem pago neste mês ainda.</p>'}<p class="nota">Aqui conta só o dinheiro que já entrou e já saiu. O que falta pagar ou receber aparece mais abaixo.</p><p><button data-a="planilha">Baixar planilha</button></p></div></div></div></section>
   ${primeiros}
   <div class="w" style="padding-top:24px"><h2>O que você quer anotar?</h2><div class="quick">${atalhos.map(([a,t,s,i])=>`<button data-a="${a}"><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg><span>${t}<small>${s}</small></span></button>`).join('')}</div></div>
