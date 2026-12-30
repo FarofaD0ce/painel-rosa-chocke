@@ -1,1 +1,1 @@
-{"name":"painel-rosa-chocke","version":"1.6.0","private":true,"type":"module","scripts":{"start":"node servidor.js"},"engines":{"node":">=20"}}
+{"name":"painel-rosa-chocke","version":"1.6.1","private":true,"type":"module","scripts":{"start":"node servidor.js"},"engines":{"node":">=20"}}

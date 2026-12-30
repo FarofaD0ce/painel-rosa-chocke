@@ -231,7 +231,7 @@ const CFG0={ganho:0,horas:0,fixos:0,pecasMes:0,taxa:5,margem:30,perda:5};
 const S={materiais:[],pecas:[],estoque:[],gastos:[],vendas:[],cfg:CFG0,ok:new Set(),down:'',conn:''};
 const COLS=['materiais','pecas','estoque','gastos','vendas'];
 /* aparece no fim da Ajuda; um teste confere se é a mesma do package.json */
-const VERSAO='1.6.0';
+const VERSAO='1.6.1';
 let db=null,dls=null,fts=null,nts=null,enviando=0,tab='resumo',mes=hoje().slice(0,7),F=null;
 
 /* fotos: o registro guarda só o código da foto; no exemplo, o endereço temporário da própria imagem */
@@ -281,8 +281,10 @@ function conta(p,c=S.cfg){
   const preco=p.preco||sug, taxa=preco*tx, lucro=preco-taxa-custo;
   return{mat:mt,mao,fix,custo,sug,min:tx<1?custo/(1-tx):0,preco,taxa,lucro,mg:preco?lucro/preco:0,imp:div<=.02};
 }
-const liq=v=>v.total-(v.taxa||0);
-const lucroV=v=>v.total-(v.taxa||0)-(v.custo||0)*v.qtd;
+/* cada venda é arredondada em centavos antes de somar: assim a tela e a planilha dão o mesmo total */
+const c2=x=>Math.round(+((x||0)*100).toFixed(6))/100;
+const liq=v=>c2(v.total-c2(v.taxa));
+const lucroV=v=>c2(liq(v)-(v.custo||0)*v.qtd);
 const quando=x=>x.pago?(x.pagoEm||x.data):null;
 const noMes=(l,f)=>l.filter(x=>(f(x)||'').startsWith(mes));
 const soma=(l,f)=>l.reduce((s,x)=>s+f(x),0);
@@ -327,23 +329,33 @@ function contasDo(m){const no=d=>!!d&&d.startsWith(m),vr=S.vendas.filter(v=>no(q
   gm.forEach(g=>cat[g.cat]=(cat[g.cat]||0)+g.valor);
   return{ent:soma(vr,liq),sai:soma(gm,g=>g.valor),vm,lu:soma(vm,lucroV),cs:Object.entries(cat).sort((a,b)=>b[1]-a[1]),pagar:S.gastos.filter(g=>!g.pago).sort((a,b)=>-porData(a,b)),rec:S.vendas.filter(v=>!v.pago).sort((a,b)=>-porData(a,b))}}
 
-/* planilha: célula = texto, número, {r:reais}, {d:'2026-12-29'}, {b:título}, {n:nota} */
-const cr=x=>({r:Math.round((x||0)*100)/100}),cd=x=>x?{d:x}:'';
+/* planilha: célula = texto, número, {r:reais}, {rb:reais em destaque}, {d:'2026-12-29'}, {b:título}, {n:nota} */
+const cr=x=>({r:c2(x)}),cd=x=>x?{d:x}:'';
+/* tira uma coluna que ficou toda vazia, para a planilha não ter buracos */
+const semVazia=(a,i)=>a.l.some(l=>l[i])?a:{...a,h:a.h.filter((_,j)=>j!==i),w:a.w.filter((_,j)=>j!==i),l:a.l.map(l=>l.filter((_,j)=>j!==i)),t:a.t.map(j=>j>i?j-1:j)};
+const tipoVenda=v=>v.entregar?'Encomenda, falta entregar':v.encomenda?'Encomenda entregue':'Peça pronta';
 function abas(m){
   const c=contasDo(m),no=x=>x.data.startsWith(m);
   const vs=S.vendas.filter(no).sort(porData).reverse(),gs=S.gastos.filter(no).sort(porData).reverse(),nm=(a,b)=>a.nome.localeCompare(b.nome);
+  const encs=S.vendas.filter(v=>v.entregar).sort((a,b)=>-porData(a,b));
+  const es=[...S.estoque].sort((a,b)=>nomeE(a).localeCompare(nomeE(b))||varE(a).localeCompare(varE(b))),precoE=x=>{const p=S.pecas.find(p=>p.id===x.peca);return p?conta(p).preco:0};
+  const ms=[...S.pecas].sort(nm);
   return[
-  {n:'Resumo',w:[44,18,16],l:[[{b:`${demo?'EXEMPLO · ':''}Loja Rosa Chocke · ${m?mesNome(m):'Tudo, desde o começo'}`}],[{n:'Cópia do painel feita em '+hoje().split('-').reverse().join('/')}],[],
+  {n:'Resumo',w:[30,16,16],l:[[{b:`${demo?'EXEMPLO · ':''}Loja Rosa Chocke · ${m?mesNome(m):'Tudo, desde o começo'}`}],[{n:'Cópia do painel feita em '+hoje().split('-').reverse().join('/')}],[],
     ['Entrou (vendas recebidas, já sem a taxa do cartão)',cr(c.ent)],['Saiu (gastos pagos)',cr(c.sai)],[{b:c.ent<c.sai?'Faltou no período':'Sobrou no período'},cr(c.ent-c.sai)],[],
-    ['Peças vendidas',soma(c.vm,v=>v.qtd)],['Total vendido',cr(soma(c.vm,v=>v.total))],['Lucro das peças vendidas',cr(c.lu)],[],
+    ['Peças vendidas',soma(c.vm,v=>v.qtd)],['Total vendido',cr(soma(c.vm,v=>v.total))],['Lucro das peças vendidas',cr(c.lu)],
+    [{n:'O lucro já desconta o material, o seu trabalho, as contas da loja e a taxa do cartão.'}],[{n:'Por isso ele é diferente do dinheiro que sobrou.'}],[],
     [{b:'Para onde foi o dinheiro'}],...(c.cs.length?c.cs.map(([k,v])=>[k,cr(v)]):[['Nenhum gasto pago no período']]),[],
     [{b:'Contas a pagar (todas em aberto hoje)'},cr(soma(c.pagar,g=>g.valor)),{b:'Vencimento'}],...c.pagar.map(g=>[g.desc,cr(g.valor),cd(g.data)]),[],
     [{b:'A receber (tudo em aberto hoje)'},cr(soma(c.rec,liq)),{b:'Dia da venda'}],...c.rec.map(v=>[v.nome+(v.cliente?' · '+v.cliente:''),cr(liq(v)),cd(v.data)]),[],
-    [{n:'Entrou e Saiu contam pelo dia em que o dinheiro entrou ou saiu.'}],[{n:'As abas Vendas e Gastos seguem o dia da venda e do gasto, por isso os totais podem ser diferentes.'}],[{n:'Modelos, Estoque e Materiais mostram como estão hoje.'}]]},
-  {n:'Vendas',w:[12,28,20,16,10,12,14,14,14,14,14,22,14],h:['Dia','Modelo','Tecido','Cor ou estampa','Tamanho','Quantidade','Valor total','Taxa do cartão','Custo','Lucro','Pagamento','Cliente','Recebido em'],t:[5,6,7,8,9],l:vs.map(v=>[cd(v.data),v.nome,varV(v).tecido,varV(v).cor,v.tam,v.qtd,cr(v.total),cr(v.taxa),cr(v.custo*v.qtd),cr(lucroV(v)),v.forma,v.cliente||'',v.pago?cd(quando(v)):'A receber'])},
-  {n:'Gastos',w:[12,36,26,14,14],h:['Dia','O que foi','Categoria','Valor','Pago em'],t:[3],l:gs.map(g=>[cd(g.data),g.desc,g.cat,cr(g.valor),g.pago?cd(quando(g)):'A pagar'])},
-  {n:'Modelos',w:[30,14,14,16,14,16,16,18,16,14],h:['Modelo','Material','Seu trabalho','Contas da loja','Custo','Preço mínimo','Preço sugerido','Preço de venda','Taxa do cartão','Lucro'],l:[...S.pecas].sort(nm).map(p=>{const k=conta(p);return[p.nome,...[k.mat,k.mao,k.fix,k.custo,k.min,k.sug,k.preco,k.taxa,k.lucro].map(cr)]})},
-  {n:'Estoque',w:[30,20,18,8,8,8,8,10,16],h:['Modelo','Tecido','Cor ou estampa',...TAM,'Total','Preço de cada'],t:[3,4,5,6,7],l:[...S.estoque].sort((a,b)=>nomeE(a).localeCompare(nomeE(b))||varE(a).localeCompare(varE(b))).map(x=>{const p=S.pecas.find(p=>p.id===x.peca);return[nomeE(x),x.tecido,x.cor,...TAM.map(t=>Math.max(0,resta(x,t))),total(x),p?cr(conta(p).preco):'']})},
+    [{b:'Encomendas para entregar'},cr(soma(encs,v=>v.total)),{b:'Dia do pedido'}],...(encs.length?encs.map(v=>[[v.nome,varV(v).cor,v.tam,v.qtd>1?v.qtd+' peças':'',v.cliente,v.pago?'':'falta receber'].filter(Boolean).join(' · '),cr(v.total),cd(v.data)]):[['Nenhuma encomenda para entregar']]),[],
+    [{b:'Estoque hoje'}],['Peças prontas',soma(es,total)],['Se vender todas, entram',cr(soma(es,x=>total(x)*precoE(x)))],[],
+    [{n:'Entrou e Saiu contam pelo dia em que o dinheiro entrou ou saiu.'}],[{n:'As abas Vendas e Gastos seguem o dia da venda e do gasto, por isso os totais podem ser diferentes.'}],[{n:'Modelos, Receitas, Estoque e Materiais mostram como estão hoje.'}]]},
+  semVazia({n:'Vendas',w:[12,28,20,16,10,12,14,14,14,14,14,22,14,26],h:['Dia','Modelo','Tecido','Cor ou estampa','Tamanho','Quantidade','Valor total','Taxa do cartão','Custo das peças','Lucro','Pagamento','Cliente','Recebido em','Tipo'],t:[5,6,7,8,9],l:vs.map(v=>[cd(v.data),v.nome,varV(v).tecido,varV(v).cor,v.tam,v.qtd,cr(v.total),cr(v.taxa),cr((v.custo||0)*v.qtd),cr(lucroV(v)),v.forma,v.cliente||'',v.pago?cd(quando(v)):'A receber',tipoVenda(v)])},2),
+  {n:'Gastos',w:[12,36,26,14,14],h:['Dia','O que foi','Categoria','Valor','Pago em'],pagos:true,l:gs.map(g=>[cd(g.data),g.desc,g.cat,cr(g.valor),g.pago?cd(quando(g)):'A pagar'])},
+  {n:'Modelos',w:[24,20,12,14,12,12,12,12,12,12,12,12],h:['Modelo','Cores e estampas','Minutos por peça','Custo do material','Seu trabalho','Contas da loja','Custo total','Preço mínimo','Preço sugerido','Preço de venda','Taxa do cartão','Lucro por peça'],l:ms.map(p=>{const k=conta(p);return[p.nome,coresTodas(p).map(x=>x.nome).join(', '),p.min||'',...[k.mat,k.mao,k.fix,k.custo,k.min,k.sug,k.preco,k.taxa,k.lucro].map(cr)]})},
+  {n:'Receitas',w:[24,30,14,10,14],h:['Modelo','Material','Vai em 1 peça','Medida','Custo'],l:ms.flatMap((p,i)=>[...(i?[[]]:[]),...(p.itens||[]).map(l=>{const x=mat(l.m);return[p.nome,x?x.nome:'Material apagado',l.q,x?UN[x.un].u:'',cr(custoLinha(l,S.cfg))]}),...(p.extra?[[p.nome,'Outro gasto por peça','','',cr(p.extra)]]:[]),[p.nome,{b:'Total do material'},'','',{rb:c2(conta(p).mat)}]])},
+  semVazia({n:'Estoque',w:[30,20,18,8,8,8,8,14,16,14],h:['Modelo','Tecido','Cor ou estampa',...TAM,'Total de peças','Preço de cada','Valor total'],t:[3,4,5,6,7,9],l:es.map(x=>[nomeE(x),x.tecido,x.cor,...TAM.map(t=>Math.max(0,resta(x,t))),total(x),precoE(x)?cr(precoE(x)):'',cr(total(x)*precoE(x))])},1),
   {n:'Materiais',w:[30,16,20,14,18,18],h:['Material','Tipo','Valor da última compra','Quantidade','Medida','Custo por medida'],l:[...S.materiais].sort(nm).map(x=>[x.nome,x.cat,cr(x.preco),x.qtd,x.un==='rende'?'peças que rende':{m:'metros',kg:'quilos',un:'unidades'}[x.un],cr(cu(x))])}]}
 const CRC=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n>>>0});
 function zip(fs){const E=new TextEncoder(),out=[],cen=[];let off=0;const u=(...a)=>{const b=[];a.forEach(([v,n])=>{for(let i=0;i<n;i++)b.push(v>>>(8*i)&255)});return Uint8Array.from(b)};
@@ -354,11 +366,17 @@ function zip(fs){const E=new TextEncoder(),out=[],cen=[];let off=0;const u=(...a
 function xlsx(ab){
   const X=x=>String(x).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),L=i=>String.fromCharCode(65+i),H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',NS='http://schemas.openxmlformats.org/',M=NS+'spreadsheetml/2006/main',Q=NS+'officeDocument/2006/relationships',PR=NS+'package/2006/relationships';
   const T=(r,x,s)=>`<c r="${r}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${X(x)}</t></is></c>`;
-  const C=(x,r)=>x===''||x==null?'':typeof x==='number'?`<c r="${r}"><v>${x}</v></c>`:typeof x==='string'?T(r,x,7):'r'in x?`<c r="${r}" s="2"><v>${x.r}</v></c>`:'d'in x?`<c r="${r}" s="3"><v>${Math.round((Date.UTC(...x.d.split('-').map((n,i)=>n-(i===1)))-Date.UTC(1899,11,30))/864e5)}</v></c>`:'b'in x?T(r,x.b,4):T(r,x.n,5);
+  const C=(x,r)=>x===''||x==null?'':typeof x==='number'?`<c r="${r}"><v>${x}</v></c>`:typeof x==='string'?T(r,x,7):'r'in x?`<c r="${r}" s="2"><v>${x.r}</v></c>`:'rb'in x?`<c r="${r}" s="6"><v>${x.rb}</v></c>`:'d'in x?`<c r="${r}" s="3"><v>${Math.round((Date.UTC(...x.d.split('-').map((n,i)=>n-(i===1)))-Date.UTC(1899,11,30))/864e5)}</v></c>`:'b'in x?T(r,x.b,4):T(r,x.n,5);
+  /* a coluna cresce até caber o texto mais comprido; notas e linhas de uma célula só podem vazar para o lado */
+  const tam=x=>x==null||x===''?0:typeof x!=='object'?String(x).length:'r'in x?R(x.r).length:'rb'in x?R(x.rb).length+1:'d'in x?10:'b'in x?Math.ceil(x.b.length*1.1):0;
+  const larg=a=>a.w.map((w,i)=>Math.min(60,Math.max(w,...[...(a.h?[a.h]:[]),...a.l.filter(l=>a.h||l.length>1)].map(l=>tam(l[i])+3))));
   const folha=a=>{const ls=a.l.map((l,i)=>`<row r="${i+(a.h?2:1)}">${l.map((x,j)=>C(x,L(j)+(i+(a.h?2:1)))).join('')}</row>`),n=a.l.length;
     if(a.h)ls.unshift(`<row r="1" ht="22" customHeight="1">${a.h.map((x,j)=>T(L(j)+1,x,1)).join('')}</row>`);
     if(a.t&&n)ls.push(`<row r="${n+3}">${T('A'+(n+3),'Total',4)}${a.t.map(j=>{const v=soma(a.l,l=>typeof l[j]==='number'?l[j]:l[j].r||0);return`<c r="${L(j)+(n+3)}" s="${typeof a.l[0][j]==='number'?4:6}"><f>SUM(${L(j)}2:${L(j)}${n+1})</f><v>${Math.round(v*100)/100}</v></c>`}).join('')}</row>`);
-    return`${H}<worksheet xmlns="${M}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"${a.h?'><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView>':' showGridLines="0"/>'}</sheetViews><cols>${a.w.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${ls.join('')}</sheetData><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`};
+    /* gastos: o que já saiu, o que falta pagar e a soma dos dois */
+    if(a.pagos&&n){const D=`D2:D${n+1}`,E=`E2:E${n+1}`,tot=c2(soma(a.l,l=>l[3].r)),falta=c2(soma(a.l,l=>l[4]==='A pagar'?l[3].r:0));
+      [['Total pago',`SUM(${D})-SUMIF(${E},"A pagar",${D})`,c2(tot-falta)],['Total a pagar',`SUMIF(${E},"A pagar",${D})`,falta],['Total',`SUM(${D})`,tot]].forEach(([nome,f,v],i)=>ls.push(`<row r="${n+3+i}">${T('A'+(n+3+i),nome,4)}<c r="D${n+3+i}" s="6"><f>${f}</f><v>${v}</v></c></row>`))}
+    return`${H}<worksheet xmlns="${M}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"${a.h?'><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView>':' showGridLines="0"/>'}</sheetViews><cols>${larg(a).map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${ls.join('')}</sheetData><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`};
   const fn=(x='')=>`<font>${x}<sz val="11"/>`,xf=(n,f,p,al='')=>`<xf numFmtId="${n}" fontId="${f}" fillId="${p}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"${al?' applyAlignment="1">'+al+'</xf>':'/>'}`;
   const st=`${H}<styleSheet xmlns="${M}"><numFmts count="2"><numFmt numFmtId="164" formatCode="&quot;R$&quot;\\ #,##0.00;[Red]\\-&quot;R$&quot;\\ #,##0.00"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/></numFmts><fonts count="4">${fn()}<name val="Calibri"/></font>${fn('<b/>')}<color rgb="FFFFFFFF"/><name val="Calibri"/></font>${fn('<b/>')}<color rgb="FFB00061"/><name val="Calibri"/></font>${fn('<i/>')}<color rgb="FF6B5273"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE6007E"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8">${xf(0,0,0)}${xf(0,1,2,'<alignment horizontal="left" vertical="center" indent="1"/>')}${xf(164,0,0)}${xf(165,0,0,'<alignment horizontal="left" indent="1"/>')}${xf(0,2,0,'<alignment indent="1"/>')}${xf(0,3,0,'<alignment horizontal="left" indent="1"/>')}${xf(164,2,0)}${xf(0,0,0,'<alignment horizontal="left" indent="1"/>')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   const ct='application/vnd.openxmlformats-officedocument.spreadsheetml.';
@@ -476,8 +494,8 @@ const calcs={
   cfg(){const c=cv(),s=F.s||0,k=1-(c.taxa+c.margem)/100;return s===0?(hora(c)?`<p>Cada hora do seu trabalho vale <b>${R(hora(c))}</b>.</p>`:'<p class="hint">Preencha os dois para ver quanto vale a sua hora.</p>'):s===1?`<p>Contas da loja: <b>${R(c.fixos)}</b> por mês.${c.pecasMes?` Dividindo por ${N(c.pecasMes)}, cada peça ajuda a pagar <b>${R(c.fixos/c.pecasMes)}</b>.`:''}</p>${c.fixos&&!c.pecasMes?'<p class="late">Falta dizer quantas peças você faz por mês. Sem isso, essas contas não entram no preço.</p>':''}`:k>.02?`<p>Uma peça que custa R$ 40,00 para fazer seria vendida por <b>${R(40/k)}</b>.</p>`:'<p class="err">Lucro e taxa somam quase 100%. Diminua um dos dois.</p>'}
 };
 function venda(){const old=F.id&&S.vendas.find(x=>x.id===F.id),p=S.pecas.find(x=>x.id===F.v.peca),qtd=Math.max(1,Math.round(P(F.v.qtd)));
-  const custo=old&&old.peca===F.v.peca?old.custo:p?conta(p).custo:0,total=P(F.v.total),taxa=F.v.forma!=='Cartão'?0:old&&old.forma==='Cartão'&&old.total?total*old.taxa/old.total:total*S.cfg.taxa/100;
-  const z=est(F.v.est);const o={...(F.v.enc&&!F.v.entregue?{entregar:true}:{}),est:F.v.est||'',cor:z?z.cor:(F.v.cor||'').trim(),tecido:z?z.tecido:old?.tecido||'',peca:F.v.peca,nome:p?p.nome:old?old.nome:'',tam:F.v.tam,qtd,total,forma:F.v.forma,taxa,custo,cliente:F.v.cliente.trim(),data:F.v.data};return{...o,lucro:lucroV(o)}}
+  const custo=old&&old.peca===F.v.peca?old.custo:p?conta(p).custo:0,total=P(F.v.total),taxa=F.v.forma!=='Cartão'?0:old&&old.forma==='Cartão'&&old.total?c2(total*old.taxa/old.total):c2(total*S.cfg.taxa/100);
+  const z=est(F.v.est);const o={...(F.v.enc?{encomenda:true,...(F.v.entregue?{}:{entregar:true})}:{}),est:F.v.est||'',cor:z?z.cor:(F.v.cor||'').trim(),tecido:z?z.tecido:old?.tecido||'',peca:F.v.peca,nome:p?p.nome:old?old.nome:'',tam:F.v.tam,qtd,total,forma:F.v.forma,taxa,custo,cliente:F.v.cliente.trim(),data:F.v.data};return{...o,lucro:lucroV(o)}}
 const linhas=()=>F.v.itens.map((l,i)=>{const m=mat(l.m);return`<div class="mat"><select id="it-m${i}" data-i="${i}" data-c="m" aria-label="Material"><option value="">Escolha o material</option>${[...S.materiais].sort((a,b)=>a.nome.localeCompare(b.nome)).map(x=>`<option value="${e(x.id)}" ${x.id===l.m?'selected':''}>${e(x.nome)}</option>`).join('')}</select><div class="q"><input id="it-q${i}" data-i="${i}" data-c="q" inputmode="decimal" value="${e(l.q)}" aria-label="Quantidade" placeholder="Quanto?" autocomplete="off"><span>${m?UN[m.un].u:''}</span></div><b id="it-c${i}">${m?R(custoLinha({m:l.m,q:P(l.q)},S.cfg)):''}</b><button type="button" class="t" data-a="tira" data-i="${i}" aria-label="Tirar material">×</button></div>`}).join('');
 /* "Qual delas?" só mostra o que tem peça pronta; ao corrigir uma venda, também o que ela já usava */
 const opE=()=>{const era=F.id&&S.vendas.find(x=>x.id===F.id)?.est,l=doModelo(F.v.peca).filter(x=>total(x)>0||x.id===F.v.est||x.id===era).map(x=>[x.id,`${varE(x)} (${total(x)} ${total(x)===1?'pronta':'prontas'})`]);if(F.v.est&&!est(F.v.est))l.push([F.v.est,'Estoque apagado']);if(l.length&&F.id&&!era)l.push(['','Não saiu do estoque']);return l};
@@ -540,7 +558,7 @@ function abre(kind,x,mais={}){
   peca:()=>({foto:x?.foto||'',cores:(x?.cores||[]).map(c=>({nome:c.nome,foto:c.foto||''})),nome:x?.nome||'',itens:(x?.itens||[{m:'',q:''}]).map(l=>({m:l.m,q:l.q?N(l.q):''})),min:n('min'),costura:n('costura'),extra:n('extra'),margem:N(x?.margem??S.cfg.margem),preco:n('preco')}),
   gasto:()=>({desc:x?.desc||'',cat:x?.cat||'Outros',valor:n('valor'),data:x?.data||h,parc:'1',pago:x?x.pago:true}),
   estoque:()=>({peca:x?.peca||porNome()[0]?.id||'',tecido:x?x.tecido:tecidoDe(porNome()[0]?.id),cor:x?.cor||'',...Object.fromEntries(TAM.map(t=>['q'+t,x?String(Math.max(0,resta(x,t))):'']))}),
-  venda:()=>({cor:x?varV(x).cor:'',est:x?.est||'',peca:x?.peca||(porNome().find(p=>doModelo(p.id).some(z=>total(z)>0))||porNome()[0])?.id||'',tam:x?.tam||'',qtd:N(x?.qtd||1),total:n('total'),forma:x?.forma||'Pix',data:x?.data||h,cliente:x?.cliente||'',pago:x?x.pago:true,entregue:x?!x.entregar:false,enc:!!x?.entregar}),
+  venda:()=>({cor:x?varV(x).cor:'',est:x?.est||'',peca:x?.peca||(porNome().find(p=>doModelo(p.id).some(z=>total(z)>0))||porNome()[0])?.id||'',tam:x?.tam||'',qtd:N(x?.qtd||1),total:n('total'),forma:x?.forma||'Pix',data:x?.data||h,cliente:x?.cliente||'',pago:x?x.pago:true,entregue:x?!x.entregar:false,enc:!!(x?.entregar||x?.encomenda)}),
   nota:()=>({link:'',itens:null,data:h,lanca:true,pago:true}),
   cfg:()=>Object.fromEntries(Object.keys(CFG0).map(k=>[k,S.cfg[k]?N(S.cfg[k]):k==='taxa'||k==='margem'||k==='perda'?'0':'']).concat(Object.keys(FX).map(k=>['fx'+k,(z=>z?N(z,2):'')(S.cfg.fx?S.cfg.fx[k]:k==='out'?S.cfg.fixos:0)])))}[kind]();
   F={kind,id:x?.id||null,v,up:null,...mais};if(kind==='venda'){if(x)F.modoMexido=true;else{escolheE();precoVenda()}}desenha();
@@ -705,7 +723,7 @@ const A={
   tira(b){F.v.itens.splice(+b.dataset.i,1);desenha()},
   'sub:material'(){const up=F;abre('material',null,{up})},
   pagar(b){const c=b.dataset.k,x=S[c].find(y=>y.id===b.dataset.id);if(!x)return;b.disabled=true;const o=limpa(x);grava(c,x.id,{...o,pago:true,pagoEm:hoje()}).then(()=>toast(c==='gastos'?'Marcado como pago':'Marcado como recebido',()=>grava(c,x.id,o)),y=>{b.disabled=false;falha(y)})},
-  entreguei(b){const x=S.vendas.find(y=>y.id===b.dataset.id);if(!x)return;b.disabled=true;const o=limpa(x),{entregar,...feita}=o;grava('vendas',x.id,feita).then(()=>toast('Marcada como entregue',()=>grava('vendas',x.id,o)),y=>{b.disabled=false;falha(y)})},
+  entreguei(b){const x=S.vendas.find(y=>y.id===b.dataset.id);if(!x)return;b.disabled=true;const o=limpa(x),{entregar,...feita}=o;grava('vendas',x.id,{...feita,encomenda:true}).then(()=>toast('Marcada como entregue',()=>grava('vendas',x.id,o)),y=>{b.disabled=false;falha(y)})},
   esgot(){vistas.esc=!vistas.esc;try{localStorage.setItem('rosa-vista',JSON.stringify(vistas))}catch{}render();$('[data-a=esgot]')?.focus()},
   async copia(){F=null;guarda();copiaPronta=null;const d=$('#d');
     d.innerHTML=`<form><h2 tabindex="-1" autofocus>Cópia de segurança</h2><p class="say" id="cp-txt" role="status">Juntando os registros e as fotos…</p><div class="end"><p class="err" id="err" role="alert"></p><button type="button" class="p" data-a="salvacopia" hidden>Baixar</button><button type="button" data-a="fecha">Cancelar</button></div></form>`;mostra();
@@ -718,7 +736,7 @@ const A={
   salvacopia(b){if(!dls||!copiaPronta)return $('#err').textContent='Não dá para baixar por aqui. Abra o painel no navegador e tente de novo.';b.disabled=true;
     dls.save({filename:`rosa-chocke-copia-${hoje()}.zip`,data:copiaPronta}).then(()=>{try{localStorage.setItem('rosa-copia',hoje())}catch{}fecha();render();toast('Cópia baixada. Guarde fora do servidor.')},()=>{b.disabled=false;$('#err').textContent='Não consegui baixar. Tente abrir o painel no navegador.'})},
   planilha(){F=null;guarda();const ms=[...new Set([mes,hoje().slice(0,7),...[...S.vendas,...S.gastos].flatMap(x=>[x.data,x.pagoEm]).filter(Boolean).map(d=>d.slice(0,7))])].sort().reverse(),d=$('#d');
-    d.innerHTML=`<form><h2 tabindex="-1" autofocus>Baixar planilha</h2><p class="say">Um arquivo do Excel com o resumo, vendas, gastos, modelos, estoque e materiais. Também abre no Google Planilhas.</p><label>Qual período?<select id="pl-mes">${ms.map(m=>`<option value="${m}" ${m===mes?'selected':''}>${mesNome(m)}</option>`).join('')}<option value="">Tudo, desde o começo</option></select></label><p class="tip" style="margin-top:14px">É uma cópia de agora. O que você mudar na planilha não muda o painel.</p><div class="end"><p class="err" id="err" role="alert"></p><button type="button" class="p" data-a="baixa">Baixar</button><button type="button" data-a="fecha">Cancelar</button></div></form>`;mostra()},
+    d.innerHTML=`<form><h2 tabindex="-1" autofocus>Baixar planilha</h2><p class="say">Um arquivo do Excel com o resumo, vendas, gastos, modelos, receitas, estoque e materiais. Também abre no Google Planilhas.</p><label>Qual período?<select id="pl-mes">${ms.map(m=>`<option value="${m}" ${m===mes?'selected':''}>${mesNome(m)}</option>`).join('')}<option value="">Tudo, desde o começo</option></select></label><p class="tip" style="margin-top:14px">É uma cópia de agora. O que você mudar na planilha não muda o painel.</p><div class="end"><p class="err" id="err" role="alert"></p><button type="button" class="p" data-a="baixa">Baixar</button><button type="button" data-a="fecha">Cancelar</button></div></form>`;mostra()},
   baixa(b){const m=$('#pl-mes').value,er=t=>{const x=$('#err');if(x)x.textContent=t;b.disabled=false};
     if(!dls)return er('Não dá para baixar por aqui. Abra o painel no navegador do computador ou do celular e tente de novo.');
     b.disabled=true;let data;try{data=xlsx(abas(m))}catch(x){return er('Não consegui montar a planilha.')}
