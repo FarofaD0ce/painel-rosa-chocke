@@ -235,7 +235,7 @@ const CFG0={ganho:0,horas:0,fixos:0,pecasMes:0,taxa:5,margem:30,perda:5};
 const S={materiais:[],pecas:[],estoque:[],gastos:[],vendas:[],cfg:CFG0,ok:new Set(),down:'',conn:''};
 const COLS=['materiais','pecas','estoque','gastos','vendas'];
 /* aparece no fim da Ajuda; um teste confere se é a mesma do package.json */
-const VERSAO='1.8.0';
+const VERSAO='1.8.1';
 let db=null,dls=null,fts=null,nts=null,enviando=0,tab='resumo',mes=hoje().slice(0,7),F=null;
 
 /* fotos: o registro guarda só o código da foto; no exemplo, o endereço temporário da própria imagem */
@@ -383,7 +383,7 @@ function abas(m){
   return[
   {n:'Resumo',w:[30,16,16],l:[[{b:`${demo?'EXEMPLO · ':''}Loja Rosa Chocke · ${m?mesNome(m):'Tudo, desde o começo'}`}],[{n:'Cópia do painel feita em '+hoje().split('-').reverse().join('/')}],[],
     ['Entrou (vendas recebidas, já sem a taxa do cartão)',cr(c.ent)],['Saiu (gastos pagos)',cr(c.sai)],[{b:c.ent<c.sai?'Faltou no período':'Sobrou no período'},cr(c.ent-c.sai)],[],
-    ['Peças vendidas',soma(c.vm,v=>v.qtd)],['Total vendido',cr(soma(c.vm,v=>v.total))],['Lucro das peças vendidas',cr(c.lu)],
+    ['Peças vendidas',soma(c.vm,v=>v.qtd)],['Total vendido',cr(soma(c.vm,v=>v.total))],...(c.vm.some(descV)?[['Descontos dados (já tirados do total vendido)',cr(soma(c.vm,descV))]]:[]),['Lucro das peças vendidas',cr(c.lu)],
     [{n:'O lucro já desconta o material, o seu trabalho, as contas da loja e a taxa do cartão.'}],[{n:'Por isso ele é diferente do dinheiro que sobrou.'}],[],
     [{b:'Para onde foi o dinheiro'}],...(c.cs.length?c.cs.map(([k,v])=>[k,cr(v)]):[['Nenhum gasto pago no período']]),[],
     [{b:'Contas a pagar (todas em aberto hoje)'},cr(soma(c.pagar,g=>g.valor)),{b:'Vencimento'}],...c.pagar.map(g=>[g.desc,cr(g.valor),cd(g.data)]),[],
