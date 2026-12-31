@@ -235,7 +235,7 @@ const CFG0={ganho:0,horas:0,fixos:0,pecasMes:0,taxa:5,margem:30,perda:5};
 const S={materiais:[],pecas:[],estoque:[],gastos:[],vendas:[],cfg:CFG0,ok:new Set(),down:'',conn:''};
 const COLS=['materiais','pecas','estoque','gastos','vendas'];
 /* aparece no fim da Ajuda; um teste confere se é a mesma do package.json */
-const VERSAO='1.8.1';
+const VERSAO='1.8.2';
 let db=null,dls=null,fts=null,nts=null,enviando=0,tab='resumo',mes=hoje().slice(0,7),F=null;
 
 /* fotos: o registro guarda só o código da foto; no exemplo, o endereço temporário da própria imagem */
@@ -290,7 +290,8 @@ const c2=x=>Math.round(+((x||0)*100).toFixed(6))/100;
 const liq=v=>c2(v.total-c2(v.taxa));
 /* desconto: a venda guarda em "cheio" quanto seria sem ele */
 const descV=v=>v.cheio>v.total?c2(v.cheio-v.total):0;
-const descTxt=v=>descV(v)?`desconto de ${R(descV(v))} (${Math.round(descV(v)/v.cheio*100)}%)`:'';
+const pctD=v=>Math.round(descV(v)/v.cheio*100)||'menos de 1';
+const descTxt=v=>descV(v)?`desconto de ${R(descV(v))} (${pctD(v)}%)`:'';
 const lucroV=v=>c2(liq(v)-(v.custo||0)*v.qtd);
 const quando=x=>x.pago?(x.pagoEm||x.data):null;
 const noMes=(l,f)=>l.filter(x=>(f(x)||'').startsWith(mes));
@@ -357,10 +358,16 @@ const EX=()=>{const h=hoje(),g=(id,desc,cat,valor,pago=true,data=h)=>({id,desc,c
   estoque:[{id:'e1',peca:'p1',nome:'Biquíni cortininha',tecido:'Suplex',cor:'Rosa',fez:{P:3,M:5,G:2,GG:1},fezC:{P:3,M:4,G:2,GG:1}},{id:'e2',peca:'p2',nome:'Legging',tecido:'Suplex',cor:'Preta',fez:{P:0,M:2,G:3,GG:0}}]};
   return o};
 const COLSX=()=>[...COLS,'cfg'];
-function entraDemo(){if(demo)return;$('#toast').hidden=true;demo=Object.fromEntries(COLSX().map(k=>[k,S[k]]));Object.assign(S,EX());
+/* o treino continua se a página recarregar (por até 2 horas): senão o que se anota depois iria para os registros de verdade */
+const TK='rosa-treino';
+const marcaTreino=liga=>{try{liga?localStorage.setItem(TK,Date.now()):localStorage.removeItem(TK)}catch{}};
+const treinoAberto=()=>{try{return Date.now()-localStorage.getItem(TK)<72e5}catch{return false}};
+const treinoVencido=()=>{try{return localStorage.getItem(TK)!==null&&!treinoAberto()}catch{return false}};
+document.addEventListener('visibilitychange',()=>{if(demo)marcaTreino(true)});
+function entraDemo(volta){if(demo)return;marcaTreino(true);$('#toast').hidden=true;demo=Object.fromEntries(COLSX().map(k=>[k,S[k]]));Object.assign(S,EX());
   const v=(id,p,tam,qtd,forma,cliente,pago,tamC)=>{const z=S.estoque.find(x=>x.peca===p),c=conta(S.pecas.find(x=>x.id===p)),total=Math.round(c.preco*qtd*100)/100;return{id,est:z.id,cor:z.cor,tecido:z.tecido,peca:p,nome:S.pecas.find(x=>x.id===p).nome,tam,...(tamC?{tamC}:{}),qtd,total,forma,taxa:forma==='Cartão'?total*.05:0,custo:c.custo,cliente,data:hoje(),pago,pagoEm:pago?hoje():null}};
-  S.vendas=[v('v1','p1','M',3,'Pix','',true,'M'),v('v2','p2','G',2,'Cartão','',true),v('v3','p1','P',1,'Pix','Ana',false,'M')];mes=hoje().slice(0,7);vai('resumo')}
-function saiDemo(){$('#toast').hidden=true;Object.assign(S,demo);demo=null;vai('resumo')}
+  S.vendas=[v('v1','p1','M',3,'Pix','',true,'M'),v('v2','p2','G',2,'Cartão','',true),v('v3','p1','P',1,'Pix','Ana',false,'M')];mes=hoje().slice(0,7);if(volta)render();else vai('resumo')}
+function saiDemo(){marcaTreino(false);$('#toast').hidden=true;Object.assign(S,demo);demo=null;vai('resumo')}
 const vai=h=>{if(location.hash==='#'+h)rota();else location.hash=h};
 
 /* contas do mês; m vazio = tudo */
@@ -450,7 +457,7 @@ async function juntaCopia(){
 /* telas */
 const mesNav=()=>`<div class="mes"><button data-a="mes" data-n="-1" aria-label="Mês anterior">‹</button><span>${mesNome(mes)}</span><button data-a="mes" data-n="1" aria-label="Próximo mês">›</button></div>`;
 const comp=c=>[['mat','Material',c.mat],['mao','Seu trabalho',c.mao],['fix','Contas da loja',c.fix],['taxa','Taxa do cartão',c.taxa],['lucro',c.lucro<0?'Prejuízo':'Lucro',c.lucro]];
-const pilha=c=>{const t=Math.max(c.preco,c.custo+c.taxa)||1;return`<div class="stack" aria-hidden="true">${comp(c).map(([k,,v])=>v>0?`<i style="width:${v/t*100}%;background:${COR[k]}"></i>`:'').join('')}</div><div class="leg">${comp(c).map(([k,n,v])=>Math.abs(v)>=.005?`<div><i style="background:${COR[k]}"></i>${n}<b class="${v<0?'late':''}">${R(v)}</b></div>`:'').join('')}</div>`};
+const pilha=c=>{const t=Math.max(c.preco,c.custo+c.taxa)||1;return`<div class="stack" aria-hidden="true">${comp(c).map(([k,,v])=>v>0?`<i style="width:${v/t*100}%;background:${COR[k]}"></i>`:'').join('')}</div><div class="leg">${comp(c).map(([k,n,v])=>Math.abs(v)>=.005?`<div><i style="background:${COR[k]}"></i>${n}<b class="${v<0?'late':''}">${R(Math.abs(v))}</b></div>`:'').join('')}</div>`};
 /* quantas peças de um modelo: feitas e prontas saem do estoque; encomenda não passa por ele */
 const feitasDe=x=>Math.min(...partesE(x).map(k=>soma(TAM,t=>fezDe(x,k)[t]||0)));
 const doMod=p=>{const l=S.estoque.filter(x=>x.peca===p),v=S.vendas.filter(x=>x.peca===p);return{algo:l.some(x=>partesE(x).some(k=>TAM.some(t=>fezDe(x,k)[t]))),feitas:soma(l,feitasDe),prontas:soma(l,total),vendidas:soma(v.filter(x=>x.est&&est(x.est)),x=>x.qtd),enc:soma(v.filter(x=>!x.est),x=>x.qtd)}};
@@ -496,10 +503,12 @@ pecas(){
   ${S.pecas.length&&!hora(S.cfg)?'<div class="warn"><span>O seu tempo de costura ainda está valendo R$ 0,00 no preço.</span><button data-a="cfg">Definir minha hora</button></div>':''}
   ${S.pecas.length?`${seletor('peca')}${listaM()}`:`<div class="empty"><h2>Nenhum modelo ainda</h2><p>Modelo é o biquíni, a legging, o top que você faz. Escolha os materiais que entram em uma peça, diga quanto vai de cada um e quantos minutos leva para fazer. O painel mostra o custo, o preço mínimo e o preço sugerido.</p><button data-a="novo:peca">Montar o primeiro modelo</button></div>`}</div>`},
 estoque(){
-  const l=S.estoque.filter(x=>(!ftam||partesE(x).some(k=>resta(x,ftam,null,k)>0))&&(!vistas.esc||soltas(x)>0||faltou(x))).sort((a,b)=>(total(b)>0)-(total(a)>0)||nomeE(a).localeCompare(nomeE(b))||varE(a).localeCompare(varE(b)));
+  /* peça zerada de um modelo apagado fica só no histórico */
+  const base=S.estoque.filter(x=>modeloDe(x.peca)||soltas(x));
+  const l=base.filter(x=>(!ftam||partesE(x).some(k=>resta(x,ftam,null,k)>0))&&(!vistas.esc||soltas(x)>0||faltou(x))).sort((a,b)=>(total(b)>0)-(total(a)>0)||nomeE(a).localeCompare(nomeE(b))||varE(a).localeCompare(varE(b)));
   const n=soma(S.estoque,total),val=soma(S.estoque,x=>{const p=S.pecas.find(p=>p.id===x.peca);return p?conta(p).preco*total(x):0});
-  return`<div class="w"><div class="top"><div><h1>Estoque</h1><p>${S.estoque.length?`${n} ${n===1?'peça pronta':'peças prontas'} para vender.${val?` Se vender tudo pelo preço do painel, entram ${R(val)}.`:''}`:'As peças prontas para vender.'}</p></div><button class="p" data-a="terminei">Fiz peças</button></div>
-  ${S.estoque.length?`${seletor('estoque')}<div class="filt" role="group" aria-label="Filtrar por tamanho"><span>Mostrar tamanho</span>${['',...TAM].map(t=>`<button data-a="ftam" data-t="${t}" aria-pressed="${ftam===t}">${t||'Todos'}</button>`).join('')}</div>${S.estoque.some(x=>!soltas(x))?`<div class="filt"><button data-a="esgot" aria-pressed="${!!vistas.esc}">Esconder esgotadas</button></div>`:''}${l.length?`${listaE(l)}`:`<p style="padding-bottom:28px">${ftam?'Nenhuma peça pronta no tamanho '+e(ftam)+'.':'Todas estão esgotadas e escondidas.'}</p>`}`:`<div class="empty"><h2>Nenhuma peça pronta anotada</h2><p>${S.pecas.length?'Conte o que você já tem pronto e anote o modelo, o tecido, a cor ou estampa e quantas de cada tamanho. Depois, cada venda desconta sozinha.':'Primeiro monte o modelo na aba Modelos. Depois anote aqui quantas você tem prontas de cada cor ou estampa e tamanho.'}</p><button data-a="${S.pecas.length?'terminei':'novo:peca'}">${S.pecas.length?'Fiz peças':'Montar o primeiro modelo'}</button></div>`}</div>`},
+  return`<div class="w"><div class="top"><div><h1>Estoque</h1><p>${base.length?`${n} ${n===1?'peça pronta':'peças prontas'} para vender.${val?` Se vender tudo pelo preço do painel, entram ${R(val)}.`:''}`:'As peças prontas para vender.'}</p></div><button class="p" data-a="terminei">Fiz peças</button></div>
+  ${base.length?`${seletor('estoque')}<div class="filt" role="group" aria-label="Filtrar por tamanho"><span>Mostrar tamanho</span>${['',...TAM].map(t=>`<button data-a="ftam" data-t="${t}" aria-pressed="${ftam===t}">${t||'Todos'}</button>`).join('')}</div>${base.some(x=>!soltas(x))?`<div class="filt"><button data-a="esgot" aria-pressed="${!!vistas.esc}">Esconder esgotadas</button></div>`:''}${l.length?`${listaE(l)}`:`<p style="padding-bottom:28px">${ftam?'Nenhuma peça pronta no tamanho '+e(ftam)+'.':'Todas estão esgotadas e escondidas.'}</p>`}`:`<div class="empty"><h2>Nenhuma peça pronta anotada</h2><p>${S.pecas.length?'Conte o que você já tem pronto e anote o modelo, o tecido, a cor ou estampa e quantas de cada tamanho. Depois, cada venda desconta sozinha.':'Primeiro monte o modelo na aba Modelos. Depois anote aqui quantas você tem prontas de cada cor ou estampa e tamanho.'}</p><button data-a="${S.pecas.length?'terminei':'novo:peca'}">${S.pecas.length?'Fiz peças':'Montar o primeiro modelo'}</button></div>`}</div>`},
 materiais(){
   const l=[...S.materiais].sort((a,b)=>MC.indexOf(a.cat)-MC.indexOf(b.cat)||a.nome.localeCompare(b.nome));
   return`<div class="w"><div class="top"><div><h1>Materiais</h1><p>Serve para calcular o custo das peças; o painel não conta quanto de material sobrou. Se o preço mudar, os modelos mudam junto.</p></div><div class="acts"><button class="p" data-a="comprei">Comprei material</button><button data-a="lernota">Ler nota (QR code)</button></div></div>
@@ -538,9 +547,9 @@ const calcs={
     aviso=pedidas.length?`<p class="late">Tem encomenda desta peça: ${e(pedidas.map(s=>[s.cliente,nomeCV(s),tamTxt(s)].filter(Boolean).join(' ')).join(', '))}. Se costurou para entregar, não anote aqui: toque em Entreguei no Resumo.</p>`:'';if(!q&&!nc)return aviso+'<p class="hint">Coloque quantas ficaram prontas em cada tamanho.</p>';
     if(qc){const n=Math.min((x?doTipo(x,'t'):0)+q,(x?doTipo(x,'c'):0)+nc);return aviso+`<p>Entram <b>${q}</b> ${q===1?'top':'tops'} e <b>${nc}</b> ${nc===1?'calcinha':'calcinhas'}. ${x?'Com o que você já tinha, dá':'Dá'} para montar <b>${n}</b> ${biquinis(n)}.</p>`}
     return aviso+`<p>${x?`Você já tinha ${t} desta. Agora fica com <b>${t+q}</b>.`:`Entram <b>${q}</b> ${q===1?'peça':'peças'} no estoque.`}</p>`},
-  venda(){const v=venda(),f=falta(),av=$('#falta');if(av){av.textContent=f?f+'.':'';av.hidden=!f}const t=cheioAgora();$('#d').querySelectorAll('[data-a=desc]').forEach(b=>b.setAttribute('aria-pressed',Math.abs(comDesc(t,+b.dataset.d)-v.total)<.005));return(v.total?`${descV(v)?`<p>Desconto de <b>${R(descV(v))}</b> (${Math.round(descV(v)/v.cheio*100)}%). Sem ele seriam ${R(v.cheio)}.</p>`:''}<p>${v.lucro<0?'<span class="late">Prejuízo de '+R(-v.lucro)+'</span>':'Lucro desta venda: <b>'+R(v.lucro)+'</b>'}</p>`:'<p class="hint">Preencha o valor.</p>')},
+  venda(){const v=venda(),f=falta(),av=$('#falta');if(av){av.textContent=f?f+'.':'';av.hidden=!f}const t=cheioAgora();$('#d').querySelectorAll('[data-a=desc]').forEach(b=>b.setAttribute('aria-pressed',Math.abs(comDesc(t,+b.dataset.d)-v.total)<.005));return(F.v.data>hoje()?'<p class="late">A data está no futuro. Confira antes de salvar.</p>':'')+(v.total?`${descV(v)?`<p>Desconto de <b>${R(descV(v))}</b> (${pctD(v)}%). Sem ele seriam ${R(v.cheio)}.</p>`:''}<p>${v.lucro<0?'<span class="late">Prejuízo de '+R(-v.lucro)+'</span>':'Lucro desta venda: <b>'+R(v.lucro)+'</b>'}</p>`:'<p class="hint">Preencha o valor.</p>')},
   nota(){const l=(F.v.itens||[]).filter(i=>i.usar),juntos=new Set(l.map(i=>i.m||nz(i.nome)+'|'+i.un)).size;return l.length?`<p>${l.length} ${l.length===1?'item':'itens'} de material: <b>${R(soma(l,i=>P(i.preco)))}</b>.</p>${juntos<l.length?'<p class="hint">Itens com o mesmo nome são somados em <b>um material só</b>. Se forem cores diferentes, escreva um nome para cada um.</p>':''}`:'<p class="hint">Nenhum item marcado.</p>'},
-  gasto(){const n=+F.v.parc||1,t=P(F.v.valor);return!F.id&&n>1&&t?`<p>${n} parcelas de ${R(t/n)}, uma por mês a partir de ${dBR(F.v.data)}. Elas ficam em Contas a pagar, no Resumo.</p>`:''},
+  gasto(){const n=+F.v.parc||1,t=P(F.v.valor),cent=Math.round(t*100),base=Math.floor(cent/n),r=cent%n;return!F.id&&n>1&&t?`<p>${n} parcelas${r?`: ${r} de ${R((base+1)/100)} e ${n-r} de ${R(base/100)}`:` de ${R(base/100)}`}, uma por mês a partir de ${dBR(F.v.data)}. Elas ficam em Contas a pagar, no Resumo.</p>`:''},
   cfg(){const c=cv(),s=F.s||0,k=1-(c.taxa+c.margem)/100;return s===0?(hora(c)?`<p>Cada hora do seu trabalho vale <b>${R(hora(c))}</b>.</p>`:'<p class="hint">Preencha os dois para ver quanto vale a sua hora.</p>'):s===1?`<p>Contas da loja: <b>${R(c.fixos)}</b> por mês.${c.pecasMes?` Dividindo por ${N(c.pecasMes)}, cada peça ajuda a pagar <b>${R(c.fixos/c.pecasMes)}</b>.`:''}</p>${c.fixos&&!c.pecasMes?'<p class="late">Falta dizer quantas peças você faz por mês. Sem isso, essas contas não entram no preço.</p>':''}`:k>.02?`<p>Uma peça que custa R$ 40,00 para fazer seria vendida por <b>${R(40/k)}</b>.</p>`:'<p class="err">Lucro e taxa somam quase 100%. Diminua um dos dois.</p>'}
 };
 function venda(){const old=F.id&&S.vendas.find(x=>x.id===F.id),p=S.pecas.find(x=>x.id===F.v.peca),qtd=Math.max(1,Math.round(P(F.v.qtd)));
@@ -627,12 +636,12 @@ function valida(ate){for(let i=0;i<ate;i++){const x=VAL[F.kind][i]();if(x){F.s=i
 function passo(n){if(n>(F.s||0)&&!valida(n))return;F.s=n;desenha();$('#d').scrollTop=0;$('#d h2').focus({preventScroll:true})}
 function recalc(){const c=$('#calc');if(c)c.innerHTML=calcs[F.kind]();if(F.kind==='peca'&&!F.s)F.v.itens.forEach((l,i)=>{const b=$('#it-c'+i);if(b)b.textContent=l.m?R(custoLinha({m:l.m,q:P(l.q)},S.cfg)):''})}
 function abre(kind,x,mais={}){
-  const h=hoje(),n=(k,d=2)=>x&&x[k]?N(x[k],d):'';
-  const v={material:()=>({foto:x?.foto||'',nome:x?.nome||'',cat:x?.cat||'Tecido',un:x?.un||'m',preco:n('preco'),qtd:n('qtd',4),lanca:!x,data:h,pago:true}),
-  peca:()=>({partes:x?.partes??null,foto:x?.foto||'',cores:(x?.cores||[]).map(c=>({nome:c.nome,foto:c.foto||''})),nome:x?.nome||'',itens:(x?.itens||[{m:'',q:''}]).map(l=>({m:l.m,q:l.q?N(l.q):''})),min:n('min'),costura:n('costura'),extra:n('extra'),margem:N(x?.margem??S.cfg.margem),preco:n('preco')}),
-  gasto:()=>({desc:x?.desc||'',cat:x?.cat||'Outros',valor:n('valor'),data:x?.data||h,parc:'1',pago:x?x.pago:true}),
+  const h=hoje(),n=(k,d=2)=>x&&x[k]?N(x[k],d):'',din=k=>x&&x[k]?x[k].toFixed(2).replace('.',','):'';
+  const v={material:()=>({foto:x?.foto||'',nome:x?.nome||'',cat:x?.cat||'Tecido',un:x?.un||'m',preco:din('preco'),qtd:n('qtd',4),lanca:!x,data:h,pago:true}),
+  peca:()=>({partes:x?.partes??null,foto:x?.foto||'',cores:(x?.cores||[]).map(c=>({nome:c.nome,foto:c.foto||''})),nome:x?.nome||'',itens:(x?.itens||[{m:'',q:''}]).map(l=>({m:l.m,q:l.q?N(l.q):''})),min:n('min'),costura:din('costura'),extra:din('extra'),margem:N(x?.margem??S.cfg.margem),preco:din('preco')}),
+  gasto:()=>({desc:x?.desc||'',cat:x?.cat||'Outros',valor:din('valor'),data:x?.data||h,parc:'1',pago:x?x.pago:true}),
   estoque:()=>({peca:x?.peca||porNome()[0]?.id||'',tecido:x?x.tecido:tecidoDe(porNome()[0]?.id),cor:x?.cor||'',igual:false,...Object.fromEntries(TAM.flatMap(t=>[['q'+t,x?String(Math.max(0,resta(x,t))):''],['c'+t,x?String(Math.max(0,resta(x,t,null,'c'))):'']]))}),
-  venda:()=>({cor:x?varV(x).cor:'',est:x?.est||'',peca:x?.peca||(porNome().find(p=>doModelo(p.id).some(z=>total(z)>0))||porNome()[0])?.id||'',tam:x?.tam||'',tamC:x?tamDe(x,'c')||'':'',qtd:N(x?.qtd||1),total:n('total'),forma:x?.forma||'Pix',data:x?.data||h,cliente:x?.cliente||'',pago:x?x.pago:true,entregue:x?!x.entregar:false,enc:!!(x?.entregar||x?.encomenda)}),
+  venda:()=>({cor:x?varV(x).cor:'',est:x?.est||'',peca:x?.peca||(porNome().find(p=>doModelo(p.id).some(z=>total(z)>0))||porNome()[0])?.id||'',tam:x?.tam||'',tamC:x?tamDe(x,'c')||'':'',qtd:N(x?.qtd||1),total:din('total'),forma:x?.forma||'Pix',data:x?.data||h,cliente:x?.cliente||'',pago:x?x.pago:true,entregue:x?!x.entregar:false,enc:!!(x?.entregar||x?.encomenda)}),
   nota:()=>({link:'',itens:null,data:h,lanca:true,pago:true}),
   cfg:()=>Object.fromEntries(Object.keys(CFG0).map(k=>[k,S.cfg[k]?N(S.cfg[k]):k==='taxa'||k==='margem'||k==='perda'?'0':'']).concat(Object.keys(FX).map(k=>['fx'+k,(z=>z?N(z,2):'')(S.cfg.fx?S.cfg.fx[k]:k==='out'?S.cfg.fixos:0)])))}[kind]();
   F={kind,id:x?.id||null,v,up:null,...mais};if(kind==='venda'){if(x){F.modoMexido=true;F.calcMexida=!!x.tamC&&x.tamC!==x.tam}else{escolheE();precoVenda()}}desenha();
@@ -699,7 +708,7 @@ function entradaNota(t){const{ni,nk}=t.dataset,it=F.v.itens[ni];it[nk]=t.type===
 /* gravação */
 const novoId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const MSG={sessao:'Sua entrada no Umbrel expirou. Atualize a página e salve de novo; o que você digitou fica guardado.',quota_exceeded:'O espaço do painel encheu. Apague registros antigos.',invalid_argument:'Não consegui salvar. Atualize a página e tente de novo.'};
-const grava=async(c,id,o)=>{if(!demo)return db.doc(c+'/'+id).set(o);if(c==='config')S.cfg={...CFG0,...o};else S[c]=[...S[c].filter(x=>x.id!==id),{...o,id}];render()};
+const grava=async(c,id,o)=>{if(!demo)return db.doc(c+'/'+id).set(o);marcaTreino(true);if(c==='config')S.cfg={...CFG0,...o};else S[c]=[...S[c].filter(x=>x.id!==id),{...o,id}];render()};
 const tiraDoc=async(c,id)=>{if(!demo)return db.doc(c+'/'+id).delete();S[c]=S[c].filter(x=>x.id!==id);render()};
 const limpa=x=>{const{id,...o}=x;return o};
 let tt;function toast(t,f,rotulo='Desfazer'){clearTimeout(tt);const b=$('#toast');b.textContent=t;if(f){const u=document.createElement('button');u.textContent=rotulo;u.onclick=()=>{b.hidden=true;f()?.catch(falha)};b.append(u)}b.hidden=false;tt=setTimeout(()=>b.hidden=true,f?8000:Math.max(3000,t.length*90))}
@@ -737,6 +746,7 @@ async function salvar(){
     ops.push(['pecas',id,{nome:v.nome.trim(),partes:v.partes??ehBiquini(v.nome),...p,...comFoto(v.foto),...(cores.length?{cores}:{})}]);
   }else if(F.kind==='estoque'){
     if(!v.peca)return er('Escolha o modelo.','peca');if(!v.cor.trim())return er('Falta a cor ou estampa.','cor');
+    const quebrado=TAM.flatMap(t=>formDuas()&&!v.igual?['q'+t,'c'+t]:['q'+t]).find(k=>P(v[k])%1);if(quebrado)return er('Escreva só peças inteiras: 1, 2, 3…',quebrado);
     const{q,c}=qtds(),x=F.id?est(F.id):alvo(v),d=igual(v,id);
     if(F.id&&d)return er('Já existe esse modelo com o mesmo tecido e a mesma cor.','cor');if(!F.id&&!soma(Object.values(q),n=>n)&&!(c&&soma(Object.values(c),n=>n)))return er('Falta o tamanho: escreva quantas ficaram prontas em P, M, G ou GG.','qP');
     if(x)id=x.id;
@@ -750,7 +760,7 @@ async function salvar(){
       ops.push(['gastos',n>1?id+'-'+pad(i+1):id,{desc:v.desc.trim()+(n>1?` (${i+1}/${n})`:''),cat:v.cat,valor:(Math.floor(cent/n)+(i<cent%n?1:0))/100,data:dt,pago,pagoEm:pago?(old?(old.pago?(old.pagoEm===old.data?dt:old.pagoEm):h):dt):null,...(old?.nota?{nota:old.nota}:{})}])}
   }else if(F.kind==='venda'){
     const{lucro,...o}=venda(),old=S.vendas.find(g=>g.id===F.id);
-    if(!o.peca)return er('Monte um modelo antes de anotar a venda.','peca');if(!(Math.round(P(v.qtd))>=1))return er('Coloque quantas você vendeu.','qtd');if(!(o.total>0))return er('Coloque o valor da venda.','total');if(!o.tam)return er(formDuasV()?'Escolha o tamanho do top.':'Escolha o tamanho.','tam');if(formDuasV()&&!o.tamC)return er('Escolha o tamanho da calcinha.','tamC');if(!F.id&&!o.cor)return er('Falta a cor ou estampa.','cor');if(!o.data)return er('Escolha a data.','data');
+    if(!o.peca)return er('Monte um modelo antes de anotar a venda.','peca');if(!(P(v.qtd)>=1))return er('Coloque quantas você vendeu.','qtd');if(P(v.qtd)%1)return er('Escreva a quantidade em peças inteiras: 1, 2, 3…','qtd');if(!(o.total>0))return er('Coloque o valor da venda.','total');if(!o.tam)return er(formDuasV()?'Escolha o tamanho do top.':'Escolha o tamanho.','tam');if(formDuasV()&&!o.tamC)return er('Escolha o tamanho da calcinha.','tamC');if(!F.id&&!o.cor)return er('Falta a cor ou estampa.','cor');if(!o.data)return er('Escolha a data.','data');
     const z=est(o.est);if(z&&duasE(z)){for(const k of['t','c']){const t=tamDe(o,k),n=Math.max(0,resta(z,t,F.id,k));if(n<o.qtd)return er(faltaTxt(k,t,n)+'. Mude o tamanho ou a quantidade, ou escolha "Encomenda".',k==='c'?'tamC':'tam')}}
     else if(z&&resta(z,o.tam,F.id)<o.qtd){const n=Math.max(0,resta(z,o.tam,F.id));return er(`${n===0?'Não tem nenhuma pronta':n===1?'Só tem 1 pronta':`Só tem ${n} prontas`} no tamanho ${o.tam}. Mude o tamanho ou a quantidade, ou escolha "Encomenda".`,'qtd')}
     ops.push(['vendas',id,{...o,pago:v.pago,pagoEm:v.pago?(old?(old.pago?(old.pagoEm===old.data?o.data:old.pagoEm):h):o.data):null}]);
@@ -774,6 +784,7 @@ async function apagar(){
   const c={material:'materiais',peca:'pecas',gasto:'gastos',venda:'vendas',estoque:'estoque'}[F.kind],x=S[c].find(y=>y.id===F.id);if(!x)return fecha();
   if(c==='materiais'){const u=S.pecas.filter(p=>p.itens.some(l=>l.m===x.id));if(u.length){$('#err').textContent='Este material está em '+u.map(p=>p.nome).join(', ')+'. Tire desses modelos antes de apagar.';return}}
   if(c==='estoque'&&S.vendas.some(v=>v.est===x.id)){$('#err').textContent='Esta peça já teve venda, por isso fica no histórico. Se não tem mais nenhuma, coloque 0 nos tamanhos e use Esconder esgotadas.';return}
+  if(c==='pecas'&&S.vendas.some(v=>v.peca===x.id&&v.entregar)){$('#err').textContent='Tem encomenda deste modelo para entregar. Toque em Entreguei no Resumo, ou apague a encomenda, antes de apagar o modelo.';return}
   if(c==='pecas'){const n=soma(S.estoque.filter(z=>z.peca===x.id),soltas);if(n){$('#err').textContent=`Ainda tem ${n} no estoque. Venda ou zere o estoque antes de apagar.`;return}}
   try{await tiraDoc(c,x.id)}catch(y){return falha(y)}
   fecha();toast('Apagado',()=>grava(c,x.id,limpa(x)));
@@ -782,7 +793,7 @@ const A={
   mes(b){const[y,m]=mes.split('-').map(Number);mes=iso(new Date(y,m-1+ +b.dataset.n,1)).slice(0,7);render();$(`[data-a=mes][data-n="${b.dataset.n}"]`)?.focus()},
   tema(){const n=document.documentElement.dataset.tema==='escuro'?'claro':'escuro';document.documentElement.dataset.tema=n;try{localStorage.setItem('rosa-tema',n)}catch{}document.querySelector('meta[name=theme-color]').content=n==='escuro'?'#8E0050':'#E6007E'},
   recarregar(){location.reload()},
-  cfg(){abre('cfg')},passo(b){passo(+b.dataset.i)},ajuda(){vai('ajuda')},demo:entraDemo,sair:saiDemo,
+  cfg(){abre('cfg')},passo(b){passo(+b.dataset.i)},ajuda(){vai('ajuda')},demo:()=>entraDemo(),sair:saiDemo,
   vendi(){if(S.pecas.length)return abre('venda');toast('Primeiro monte o modelo, para o painel saber o custo.');vai('pecas')},
   lernota(){abre('nota')},
   buscanota(){buscaNota(linkDe(F.v.link))},
@@ -790,7 +801,7 @@ const A={
   fecha,apaga:apagar,
   usacor(b){const x=b.dataset.id?est(b.dataset.id):null;F.v.cor=b.dataset.cor;if(F.kind==='venda')return redesenha();
     F.v.tecido=x?x.tecido:tecidoDe(F.v.peca);F.tecidoMexido=!!x;$('#f-cor').value=F.v.cor;const t=$('#f-tecido');if(t)t.value=F.v.tecido;marcaCor();$('#f-cor').removeAttribute('aria-invalid');$('#err').textContent='';recalc();guarda()},
-  desc(b){F.v.desc=+b.dataset.d;precoVenda();$('#f-total').value=F.v.total;recalc();guarda()},
+  desc(b){F.v.desc=+b.dataset.d;F.v.mao=false;precoVenda();$('#f-total').value=F.v.total;recalc();guarda()},
   maiscor(){const l=F.v.cores??=[];l.push({nome:'',foto:''});redesenha();$('#cor-n'+(l.length-1)).focus()},
   tiracor(b){F.v.cores.splice(+b.dataset.i,1);redesenha()},
   pegacor(b){b.parentNode.querySelector('input[type=file]').click()},
@@ -808,7 +819,7 @@ const A={
   maisE(b){const x=est(b.dataset.id);abre('estoque');Object.assign(F.v,{peca:x.peca,tecido:x.tecido,cor:x.cor});desenha();$('#f-qP').focus()},
   vendeE(b){const x=est(b.dataset.id);abre('venda');F.modoMexido=true;Object.assign(F.v,{peca:x.peca,est:x.id,enc:false,tam:ftam||'',tamC:ftam||''});F.calcMexida=false;escolheT();precoVenda();desenha()},
   partes(b){F.v.partes=b.dataset.v==='s';marcaPartes();$('#err').textContent='';guarda()},
-  modo(b){const enc=b.dataset.v==='enc';if(enc===F.v.enc)return;F.v.enc=enc;F.modoMexido=true;escolheE();redesenha();$(`#d [data-a=modo][data-v="${b.dataset.v}"]`).focus()},
+  modo(b){const enc=b.dataset.v==='enc';if(enc===F.v.enc)return;F.v.enc=enc;F.modoMexido=true;const{tam,tamC}=F.v,mexida=F.calcMexida;escolheE();if(tam){F.v.tam=tam;F.v.tamC=tamC;F.calcMexida=mexida}redesenha();$(`#d [data-a=modo][data-v="${b.dataset.v}"]`).focus()},
   ftam(b){ftam=b.dataset.t;render();$(`[data-a=ftam][data-t="${ftam}"]`)?.focus()},
   mais(){F.v.itens.push({m:'',q:''});desenha();$('#it-m'+(F.v.itens.length-1)).focus()},
   tira(b){F.v.itens.splice(+b.dataset.i,1);desenha()},
@@ -839,6 +850,8 @@ $('#d').addEventListener('cancel',ev=>{ev.preventDefault();fecha()});
 $('#d').addEventListener('submit',ev=>{ev.preventDefault();if(F?.kind==='nota'&&!F.v.itens)return buscaNota(linkDe(F.v.link));const b=$('#salva');if(b&&!b.disabled)salvar()});
 const marcaCor=()=>$('#d').querySelectorAll('[data-a=usacor]').forEach(b=>b.setAttribute('aria-pressed',nz(b.dataset.cor)===nz(F.v.cor)));
 $('#d').addEventListener('input',ev=>{if(!F)return;const t=ev.target,{k,i,c}=t.dataset;t.removeAttribute('aria-invalid');const aviso=$('#err');if(aviso)aviso.textContent='';
+  /* nenhum campo de número aceita sinal de menos */
+  if((t.inputMode==='decimal'||t.inputMode==='numeric')&&t.value.includes('-'))t.value=t.value.replace(/-/g,'');
   if(t.dataset.nk)return entradaNota(t);
   if(t.dataset.ci)F.v.cores[t.dataset.ci].nome=t.value;
   else if(c){const l=F.v.itens[i];l[c]=t.value;if(c==='m'){const m=mat(l.m);if(m?.un==='rende'&&!l.q)l.q='1';desenha();$('#it-q'+i).focus();return}}
@@ -854,8 +867,9 @@ $('#d').addEventListener('input',ev=>{if(!F)return;const t=ev.target,{k,i,c}=t.d
     if(F.kind==='peca'&&k==='nome')marcaPartes();
     if(F.kind==='estoque'&&k==='igual'){desenha();$('#f-igual').focus();return}
     /* valor escrito à mão deixa de seguir o botão de desconto */
-    if(F.kind==='venda'&&k==='total')F.v.desc=null;
-    if(F.kind==='venda'&&(k==='peca'||k==='qtd')){if(k==='peca')escolheE();precoVenda();$('#f-total').value=F.v.total}
+    if(F.kind==='venda'&&k==='total'){F.v.desc=null;F.v.mao=t.value.trim()!==''}
+    /* mudar a quantidade não apaga o valor que a pessoa escreveu; trocar o modelo, sim */
+    if(F.kind==='venda'&&(k==='peca'||k==='qtd')){if(k==='peca'){escolheE();F.v.mao=false}if(!F.v.mao){precoVenda();$('#f-total').value=F.v.total}}
     if(F.kind==='venda'&&k==='forma'){desenha();$('#f-forma').focus();return}
     if(F.kind==='venda'&&(k==='peca'||k==='est')){if(k==='est')escolheT();desenha();$('#f-'+k).focus();return}
     if(F.kind==='estoque'&&k==='peca'&&!F.id){F.v.tecido=tecidoDe(t.value);desenha();$('#f-peca').focus();return}
@@ -900,7 +914,7 @@ async function start(d={}){
   db=await window.claude?.use?.('db').catch(()=>null);
   if(!db){clearTimeout(aviso);S.down='Não consegui abrir os dados da loja. Confira se o servidor está ligado.';render();return}
   const vivos=new Set();let viu=0;
-  const chega=(k,cache)=>{S.ok.add(k);if(!cache)vivos.add(k);if(vivos.size===COLS.length+1){clearTimeout(aviso);S.down=''}render();if(S.ok.size===COLS.length+1&&!viu){viu=1;const x=d.F||rascunho();if(x&&!F){F=x;desenha();if(!d.F)toast('Continue de onde você parou')}}};
+  const chega=(k,cache)=>{S.ok.add(k);if(!cache)vivos.add(k);if(vivos.size===COLS.length+1){clearTimeout(aviso);S.down=''}render();if(S.ok.size===COLS.length+1&&!viu){viu=1;if(treinoAberto()){entraDemo(true);toast('Você continua no modo treino.')}else{if(treinoVencido()){marcaTreino(false);toast('O treino acabou. O que você anotar agora vale de verdade.')}const x=d.F||rascunho();if(x&&!F){F=x;desenha();if(!d.F)toast('Continue de onde você parou')}}}};
   const erro=()=>{clearTimeout(aviso);S.down='Perdi a conexão com os dados. Feche e abra o painel de novo.';render()};
   COLS.forEach(c=>db.collection(c).onSnapshot(s=>{(demo||S)[c]=s.docs.map(x=>({...x.data(),id:x.id}));chega(c,s.metadata.fromCache);if(F&&F.kind!=='cfg')recalc()},erro));
   db.doc('config/loja').onSnapshot(s=>{(demo||S).cfg={...CFG0,...(s.exists?s.data():{})};chega('cfg',s.metadata.fromCache)},erro);
